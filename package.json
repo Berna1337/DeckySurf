@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc --noEmit && esbuild src/index.tsx --bundle --format=esm --target=es2022 --outfile=dist/index.js",
     "test": "npm run build && node --test tests/*.mjs && python3 -m unittest discover -s tests",
     "package": "npm test && python3 scripts/package.py"
   },
   "devDependencies": {
     "@types/react": "19.2.17",
+    "esbuild": "0.28.1",
     "jsdom": "29.1.1",
     "react": "19.2.3",
     "react-dom": "19.2.3",

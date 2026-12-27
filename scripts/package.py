@@ -10,6 +10,7 @@ plugin = json.loads(Path("plugin.json").read_text())["name"]
 assert plugin == "DeckySurf" and package["name"] == plugin.lower()
 output = Path(f"{plugin}-{version}.zip")
 files = ["plugin.json", "package.json", "main.py", "dist/index.js", "README.md"]
+files.extend(sorted(str(p) for p in Path("deckysurf").glob("*.py")))
 with ZipFile(output, "w") as archive:
     for name in files:
         entry = ZipInfo(f"{plugin}/{name}")
