@@ -1,3 +1,5 @@
+import { initialLinks, readLinks } from "./bookmarks";
+import { followKeyboard } from "./keyboard";
 import { address, sites, owner, notification, tabLimit } from "./types";
 import type {
   Api,
@@ -27,7 +29,8 @@ export class Session {
     muted: false,
     hidden: false,
     notice: "",
-    bookmarks: [],
+    ...initialLinks,
+    fitVideo: true,
     corner: 0,
     size: 32,
   };
@@ -46,6 +49,7 @@ export class Session {
         id: tab.token,
         name: host.replace(/^www\./, ""),
         label:
+          this.state.labels[tab.address] ??
           sites.find(([, url]) => new URL(url).hostname === host)?.[0] ??
           host.replace(/^www\./, ""),
         selected: tab === this.current,
@@ -113,8 +117,10 @@ export class Session {
       window.clearTimeout(timer);
     }
     if (!this.tabs.includes(tab)) return;
-    tab.binding = false;
     tab.connected = ok;
+    if (ok) await this.configure(tab);
+    if (!this.tabs.includes(tab)) return;
+    tab.binding = false;
     if (!ok) {
       void this.api.call("release_view", token, false).catch(() => {});
       if (this.current === tab) this.update({ zoomStatus: "Unavailable" });
@@ -301,22 +307,47 @@ export class Session {
     api
       .call("read_preferences")
       .then((p) => {
-        if (!this.revision)
+        if (!this.revision) {
           this.update({
             corner: p.corner,
             size: p.size,
-            bookmarks: p.bookmarks.map(address),
+            position: p.position,
+            fitVideo: p.fitVideo ?? true,
+            ...readLinks(p),
           });
+          for (const tab of this.tabs)
+            if (tab.connected) void this.configure(tab);
+          this.refresh();
+        }
       })
       .catch(() => this.update({ notice: "Could not load preferences." }));
+  }
+  private async configure(tab: Tab) {
+    const fit = this.state.fitVideo ?? true;
+    const ok = await this.api
+      .call("configure_view", tab.token, fit)
+      .catch(() => false);
+    if (ok === false && this.current === tab && fit !== false)
+      this.update({ notice: "Page adjustments unavailable on this tab." });
   }
   save(delta: Partial<Preferences>) {
     this.revision++;
     this.update(delta);
-    const { corner, size, bookmarks } = this.state;
+    if (delta.fitVideo !== undefined)
+      for (const tab of this.tabs) if (tab.connected) void this.configure(tab);
+    const { corner, size, bookmarks, pins, labels, position, fitVideo } =
+      this.state;
     this.writes = this.writes
       .then(async () => {
-        await this.api.call("save_preferences", { corner, size, bookmarks });
+        await this.api.call("save_preferences", {
+          corner,
+          size,
+          bookmarks,
+          pins,
+          labels,
+          position,
+          fitVideo,
+        });
       })
       .catch(() => this.update({ notice: "Preferences could not be saved." }));
     this.refresh();
@@ -346,7 +377,19 @@ export class Session {
       try {
         browser.SetWindowStackingOrder?.(1);
       } catch {}
-      const interactive = this.panelOpen || this.state.mode === "fullscreen";
+      const edit =
+        this.panelOpen && this.state.mode === "pip" && this.dragTarget;
+      if (edit) {
+        const [x, y, w, h] = bounds;
+        Object.assign(edit.style, {
+          left: x + "px",
+          top: y + "px",
+          width: w + "px",
+          height: h + "px",
+        });
+      }
+      const interactive =
+        !edit && (this.panelOpen || this.state.mode === "fullscreen");
       if (this.inputEnabled !== interactive) {
         this.setInput(browser, interactive);
         this.inputEnabled = interactive;
@@ -361,21 +404,34 @@ export class Session {
       this.view?.m_VirtualKeyboardManager ?? this.host?.VirtualKeyboardManager
     );
   }
-  private bounds() {
-    return rectangle(
-      this.state,
-      area(
-        this.host,
-        this.panelOpen,
-        this.state.mode === "fullscreen" ? this.keyboard : undefined,
-      ),
-    );
+  private dragTarget?: HTMLElement;
+  get displayDocument() {
+    try {
+      return this.host?.BrowserWindow?.document;
+    } catch {
+      return undefined;
+    }
   }
-  private keyboardSubscription?: { Unsubscribe(): void };
+  setDragTarget(target?: HTMLElement) {
+    this.dragTarget = target;
+    this.refresh();
+  }
+  preview(delta: Partial<Preferences>) {
+    this.update(delta);
+    this.layout();
+  }
+  space() {
+    return area(this.host, this.panelOpen, this.keyboard);
+  }
+  private bounds() {
+    return rectangle(this.state, this.space());
+  }
+  private keyboardWatcher?: ReturnType<typeof followKeyboard>;
   private monitor() {
     if (this.watch !== undefined) return;
     this.watch = window.setInterval(() => {
       if (!this.view || this.state.hidden) return;
+      this.keyboardWatcher?.sync();
       const bounds = this.bounds();
       if (this.lastRect !== bounds.join(",")) {
         this.refresh();
@@ -384,10 +440,8 @@ export class Session {
     }, 350);
   }
   private clearLayout() {
-    try {
-      this.keyboardSubscription?.Unsubscribe();
-    } catch {}
-    this.keyboardSubscription = undefined;
+    this.keyboardWatcher?.dispose();
+    this.keyboardWatcher = undefined;
     window.clearTimeout(this.keyboardTimer);
     this.cancelRetries();
     this.sequence++;
@@ -400,13 +454,9 @@ export class Session {
     this.current = tab;
     // Keep observing while the side panel is unmounted. The layout monitor
     // also catches late measurements and clients without subscriptions.
-    try {
-      this.keyboardSubscription =
-        this.keyboard?.IsShowingVirtualKeyboard?.Subscribe?.(() => {
-          if (this.current === tab && this.state.mode === "fullscreen")
-            this.refresh();
-        });
-    } catch {}
+    this.keyboardWatcher = followKeyboard(this.keyboard, () => {
+      if (this.current === tab) this.refresh();
+    });
     this.inputEnabled = undefined;
     if (!hidden) this.acquire();
     this.update({

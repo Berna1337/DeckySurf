@@ -1,6 +1,8 @@
 import asyncio
+from pathlib import Path
 import re
 
+_PAGE = Path(__file__).with_name("page.js").read_text(encoding="utf-8")
 _CEF = "127.0.0.1:8080"
 
 
@@ -12,6 +14,24 @@ class _ViewConnection:
         self.http = self.ws = None
         self.serial = 0
         self.closed = False
+        self.script_id = None
+        self.script_lock = asyncio.Lock()
+
+    async def configure(self, fit):
+        async with self.script_lock:
+            if self.script_id:
+                removed = await self.request("Page.removeScriptToEvaluateOnNewDocument",
+                                             {"identifier": self.script_id})
+                if removed is None:
+                    return False
+                self.script_id = None
+            result = await self.request("Page.addScriptToEvaluateOnNewDocument", {
+                "source": _PAGE.replace("FIT_VIDEO", "true" if fit else "false"),
+                "worldName": "DeckySurfLayout", "runImmediately": True,
+            })
+            self.script_id = (result or {}).get("identifier")
+            return bool(self.script_id)
+
 
     async def _disconnect(self):
         if self.http:

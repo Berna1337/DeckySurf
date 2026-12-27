@@ -1,3 +1,4 @@
+import { keyboardGrid } from "./keyboard";
 import type { Host, KeyboardManager, State } from "./types";
 // SetBounds uses the main Steam window's logical pixels. The loader's window
 // may be tiny and window.screen may describe a much larger desktop.
@@ -45,7 +46,7 @@ export function area(
       if (typing && tree.id === "virtual keyboard") {
         const root = tree.m_Root?.m_element;
         // The navigation root can cover the entire screen, including the backdrop.
-        const grid = root?.querySelector?.('[role="grid"]') ?? root;
+        const grid = keyboardGrid(root);
         const rect = grid?.getBoundingClientRect?.();
         if (rect && rect.height >= h * 0.2 && rect.height <= h * 0.75) {
           inset = Math.ceil(rect.height);
@@ -76,13 +77,19 @@ export function rectangle(
     Math.min(
       Math.round((w * state.size) / 100),
       room - 24,
-      Math.floor(((h - 24) * 16) / 9),
+      Math.floor(((h - space.inset - 24) * 16) / 9),
     ),
   );
   const height = Math.round((width * 9) / 16);
+  const [x, y] = state.position ?? [
+    (state.corner % 2) * 100,
+    state.corner >= 2 ? 100 : 0,
+  ];
   return [
-    left + (state.corner % 2 ? room - width - 12 : 12),
-    state.corner >= 2 ? h - height - 12 : 12,
+    left + 12 + Math.round(((room - width - 24) * x) / 100),
+    (space.above ? space.inset : 0) +
+      12 +
+      Math.round(((h - space.inset - height - 24) * y) / 100),
     width,
     height,
   ];

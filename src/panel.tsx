@@ -1,4 +1,6 @@
-import { React, R, sites, corners, address, sections, tabLimit } from "./types";
+import { PositionEditor } from "./position";
+import { Bookmarks, linkTitle } from "./bookmarks";
+import { React, R, corners, address, sections, tabLimit } from "./types";
 import type { Session } from "./session";
 export class Boundary extends R.Component<
   { children: React.ReactNode; fallback: React.ReactNode },
@@ -73,7 +75,11 @@ export function Panel({
     const buttons = Array.from(
       root.querySelectorAll<HTMLElement>("button,[role=button]"),
     );
-    const target = launching ? sites[0][0] : "Return to game";
+    const target = launching
+      ? state.pins.length
+        ? linkTitle(state.pins[0], state.labels)
+        : "Open"
+      : "Return to game";
     buttons.find((b) => b.textContent?.trim() === target)?.focus();
   }, [launching]);
   const button = (
@@ -150,7 +156,7 @@ export function Panel({
       );
       if (state.bookmarks.includes(url))
         return s.update({ notice: "Already saved." });
-      if (state.bookmarks.length >= 24)
+      if (state.bookmarks.length >= 32)
         return s.update({ notice: "Remove a bookmark first." });
       s.save({ bookmarks: [...state.bookmarks, url] });
       s.update({ notice: "Bookmark saved on this Deck." });
@@ -248,16 +254,22 @@ export function Panel({
               </small>
             </>
           )}
-          <strong>Quick launch</strong>
-          {[0, 2].map((start) => (
-            <Group key={start} flow-children="horizontal" style={pair}>
-              {sites.slice(start, start + 2).map(([label, url]) => (
-                <R.Fragment key={label}>
-                  {button(label, () => s.open(url), label === sites[0][0])}
-                </R.Fragment>
-              ))}
-            </Group>
-          ))}
+          {!!state.pins.length && <strong>Quick launch</strong>}
+          {[0, 2, 4]
+            .filter((i) => i < state.pins.length)
+            .map((start) => (
+              <Group key={start} flow-children="horizontal" style={pair}>
+                {state.pins.slice(start, start + 2).map((url) => (
+                  <R.Fragment key={url}>
+                    {button(
+                      linkTitle(url, state.labels),
+                      () => s.open(url),
+                      url === state.pins[0],
+                    )}
+                  </R.Fragment>
+                ))}
+              </Group>
+            ))}
           <div style={{ minWidth: 0 }}>
             {TextField ? (
               <TextField label="Web address" {...addressProps} />
@@ -279,18 +291,7 @@ export function Panel({
             {button("Bookmark", bookmark)}
           </Group>
           <small>Bookmarks stay on this Deck. Avoid private links.</small>
-          {state.bookmarks.map((url) => (
-            <Group
-              flow-children="horizontal"
-              key={url}
-              style={{ ...pair, gridTemplateColumns: "minmax(0,1fr) auto" }}
-            >
-              {button(url.slice(8), () => s.open(url))}
-              {button("Remove", () =>
-                s.save({ bookmarks: state.bookmarks.filter((u) => u !== url) }),
-              )}
-            </Group>
-          ))}
+          <Bookmarks s={s} native={native} button={button} />
         </>
       ) : (
         <>
@@ -511,6 +512,15 @@ export function Panel({
           )}
           {state.section === "Layout" && (
             <>
+              {state.mode === "pip" && !state.hidden && (
+                <PositionEditor session={s} />
+              )}
+              {button("Video fixes · " + (state.fitVideo ? "On" : "Off"), () =>
+                s.save({ fitVideo: !state.fitVideo }),
+              )}
+              <small>
+                Adjust small YouTube players and Twitch dialogs across all tabs.
+              </small>
               {state.mode === "fullscreen" && (
                 <small>Choose Back to PiP to adjust size and position.</small>
               )}
@@ -520,8 +530,9 @@ export function Panel({
                     {[start, start + 1].map((c) => (
                       <R.Fragment key={c}>
                         {button(
-                          (state.corner === c ? "✓ " : "") + corners[c],
-                          () => s.save({ corner: c }),
+                          (!state.position && state.corner === c ? "✓ " : "") +
+                            corners[c],
+                          () => s.save({ corner: c, position: undefined }),
                         )}
                       </R.Fragment>
                     ))}
@@ -540,7 +551,7 @@ export function Panel({
                       }}
                       type="range"
                       min="20"
-                      max="45"
+                      max="75"
                       value={state.size}
                       onChange={(e) => s.save({ size: +e.target.value })}
                     />
@@ -552,7 +563,7 @@ export function Panel({
         </>
       )}
       <small style={{ color: "#9eb5c4", fontSize: 11 }}>
-        {active ? s.diagnostic + " · " : ""}alpha 20
+        {active ? s.diagnostic + " · " : ""}alpha 21
       </small>
     </Group>
   );

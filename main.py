@@ -91,6 +91,12 @@ class Plugin:
             del self.originals[key]
         return not self.originals
 
+    async def configure_view(self, token, fit):
+        view = self.views.get(token) if isinstance(token, str) else None
+        if not view or type(fit) is not bool:
+            return False
+        return await view.configure(fit)
+
     async def scale_view(self, token, width, height, percent):
         method, params = viewport(width, height, percent)
         return await self._request(token, method, params) is not None

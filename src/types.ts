@@ -2,7 +2,15 @@ export type ReactAPI = typeof import("react");
 declare const SP_REACT: ReactAPI;
 export const React = SP_REACT;
 export const R = React;
-export type Preferences = { bookmarks: string[]; corner: number; size: number };
+export type Preferences = {
+  pins?: string[];
+  labels?: Record<string, string>;
+  position?: [number, number];
+  fitVideo?: boolean;
+  bookmarks: string[];
+  corner: number;
+  size: number;
+};
 export type Mode = "closed" | "pip" | "fullscreen";
 export type Stream = {
   key: string;
@@ -14,6 +22,8 @@ export type MixResult = { streams?: Stream[]; ok?: boolean; error?: string };
 export const tabLimit = 4;
 export const sections = ["Page", "Audio", "Layout"] as const;
 export type State = Preferences & {
+  pins: string[];
+  labels: Record<string, string>;
   section: (typeof sections)[number];
   draft: string;
   launcher?: "new" | "replace";
@@ -83,7 +93,11 @@ export type Composition = {
 export type Host = {
   VirtualKeyboardManager?: KeyboardManager;
   CreateBrowserView(key: string): View;
-  BrowserWindow?: { innerWidth: number; innerHeight: number };
+  BrowserWindow?: {
+    document?: Document;
+    innerWidth: number;
+    innerHeight: number;
+  };
   CompositionStateStore?: Composition;
 };
 export const owner = "DeckySurf.PiP";

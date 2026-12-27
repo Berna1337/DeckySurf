@@ -160,6 +160,10 @@ window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIIn
           removeGlobalComponent: () => (overlay = null),
         },
         async call(method, prefs, ...args) {
+          if (method === "configure_view") {
+            boundTab(prefs).fitVideo = args[0];
+            return true;
+          }
           if (method === "game_audio") {
             if (prefs === undefined) return { streams: gameStreams };
             gameWrites.push([prefs, args[0]]);
@@ -187,7 +191,7 @@ window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIIn
             return true;
           }
           if (method === "read_preferences")
-            return { size: 32, corner: 1, bookmarks: [] };
+            return restored ?? { size: 32, corner: 1, bookmarks: [] };
           writes.push(prefs);
         },
       };
@@ -195,6 +199,7 @@ window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIIn
   };
 const root = createRoot(document.querySelector("#app"));
 let app;
+let restored;
 async function render(panel = true) {
   await act(async () =>
     root.render(
@@ -446,6 +451,8 @@ test("fullscreen follows the live keyboard across sidebar dismissal and restores
   await click("Back to PiP");
   const pip = tab.bounds;
   await show(true);
+  assert.ok(tab.bounds[1] >= 380 && tab.bounds[1] + tab.bounds[3] <= 800);
+  await show(false);
   assert.deepEqual(tab.bounds, pip);
   await click("Close tab");
   assert.equal(listener, undefined);
@@ -605,13 +612,18 @@ test("rejects invalid URLs and stores only deliberate bookmarks", async () => {
   await change("Web address", "example.org");
   await click("Open");
   assert.equal(loads.at(-1), "https://example.org/");
-  assert.deepEqual(writes.at(-1).bookmarks, []);
+  assert.equal(writes.at(-1).bookmarks.length, 4);
   await click("Open here");
   await change("Web address", "example.org");
   await click("Bookmark");
-  assert.deepEqual(writes.at(-1).bookmarks, ["https://example.org/"]);
-  await click("Remove");
-  assert.deepEqual(writes.at(-1).bookmarks, []);
+  assert.equal(writes.at(-1).bookmarks.at(-1), "https://example.org/");
+  await click("Manage bookmarks");
+  const edits = [...document.querySelectorAll("button")].filter(
+    (b) => b.textContent === "Edit",
+  );
+  await act(async () => edits.at(-1).click());
+  await click("Remove bookmark");
+  assert.equal(writes.at(-1).bookmarks.length, 4);
   await click("Cancel");
   await click("Close tab");
 });
@@ -905,6 +917,104 @@ test("keyboard can be requested repeatedly without a resize or retry clearing br
   await click("Close tab");
   await click("Close tab");
 });
+test("drag and resize from Layout, then return touch control to the site", async () => {
+  viewport.document = document;
+  await click("Twitch");
+  const tab = tabs.at(-1);
+  await click("Layout");
+  const target = document.querySelector("body > div[style*='position: fixed']");
+  assert.ok(target);
+  assert.equal(tab.input, false);
+  const pointer = (el, type, x, y) =>
+    act(async () => {
+      el.dispatchEvent(
+        new window.MouseEvent("pointer" + type, {
+          bubbles: true,
+          clientX: x,
+          clientY: y,
+          button: 0,
+        }),
+      );
+    });
+  target.getBoundingClientRect = () => ({
+    left: tab.bounds[0],
+    top: tab.bounds[1],
+    width: tab.bounds[2],
+    height: tab.bounds[3],
+  });
+  const [x, y] = tab.bounds;
+  await pointer(target, "down", x + 20, y + 20);
+  await pointer(target, "move", x - 80, y - 100);
+  await pointer(target, "up", x - 80, y - 100);
+  assert.ok(Math.abs(tab.bounds[0] - (x - 100)) <= 3);
+  assert.ok(Math.abs(tab.bounds[1] - (y - 120)) <= 3);
+  const position = writes.at(-1).position;
+  assert.equal(position.length, 2);
+  const mini = document.querySelector('[aria-label="PiP preview"]');
+  mini.getBoundingClientRect = () => ({
+    left: 0,
+    top: 0,
+    width: 240,
+    height: 150,
+  });
+  const right = 96 + ((240 - 96) * position[0]) / 100;
+  const bottom = 54 + ((150 - 54) * position[1]) / 100;
+  await pointer(mini, "down", right - 2, bottom - 2);
+  await pointer(mini, "move", right + 22, bottom - 2);
+  await pointer(mini, "up", right + 22, bottom - 2);
+  assert.equal(writes.at(-1).size, 50);
+  assert.equal(tab.bounds[2], 640);
+  await click("Top left");
+  assert.equal(writes.at(-1).position, undefined);
+  assert.deepEqual(tab.bounds.slice(0, 2), [12, 12]);
+  await click("Video fixes");
+  assert.equal(tab.fitVideo, false);
+  await click("Page");
+  assert.equal(tab.input, true);
+  assert.equal(target.isConnected, false);
+  await click("Close tab");
+  delete viewport.document;
+});
+test("bookmark editing, six pins, reordering and unpinning", async () => {
+  const original = writes.at(-1).pins;
+  await click("Manage bookmarks");
+  await click("Move later");
+  assert.deepEqual(writes.at(-1).pins, [
+    original[1],
+    original[0],
+    ...original.slice(2),
+  ]);
+  await click("Move earlier");
+  await click("Edit");
+  await change("Name", "Guide");
+  await change("Bookmark address", "guide.example.org");
+  await click("Save changes");
+  assert.ok(findButton("Guide"));
+  await click("Done editing");
+  for (const name of ["one", "two", "three"]) {
+    await change("Web address", name + ".example.org");
+    await click("Bookmark");
+    await click("Pin");
+  }
+  assert.match(document.body.textContent, /Quick launch is full/);
+  assert.equal(writes.at(-1).pins.length, 6);
+  assert.equal(writes.at(-1).pins[0], "https://guide.example.org/");
+  await click("Manage bookmarks");
+  await click("Unpin");
+  assert.equal(writes.at(-1).pins.length, 5);
+  assert.ok(writes.at(-1).bookmarks.includes("https://guide.example.org/"));
+  await click("Done editing");
+  restored = JSON.parse(JSON.stringify(writes.at(-1)));
+  await render(false);
+  app.onDismount();
+  app = plugin();
+  await render();
+  assert.equal(document.querySelector("button").textContent, "Stremio");
+  assert.ok(!findButton("Google"));
+  await click("Guide");
+  assert.equal(loads.at(-1), "https://guide.example.org/");
+  await click("Close tab");
+});
 test("missing Steam view reports failure and dismount cleans up", async () => {
   DFL.Router.WindowStore = {};
   await click("Stremio");
@@ -912,7 +1022,7 @@ test("missing Steam view reports failure and dismount cleans up", async () => {
   DFL.Router.WindowStore = store;
   await click("Stremio");
   await click("New tab");
-  await click("Google");
+  await click("Guide");
   await click("New tab");
   await click("Twitch");
   const tokens = liveTabs().map((tab) => tab.token);
